@@ -5,7 +5,9 @@ const { test } = require('node:test');
 const { Client } = require('ntp-time');
 const createPlugin = require('../index.js');
 
+const NTP_DELTA = 2208988800;
 const signalKTime = '2030-06-15T12:00:00.000Z';
+const fractionalSignalKTime = '2030-06-15T12:00:00.500Z';
 const gpsSource = 'gps.nmea0183';
 const maxTimeDelta = 60;
 
@@ -51,16 +53,29 @@ async function startPlugin(t) {
   };
 }
 
-function assertTimeNear(reply, expectedTime) {
-  assert.ok(Math.abs(reply.time.getTime() - expectedTime) <= 3000,
-    `Expected time near ${new Date(expectedTime).toISOString()}, got ${reply.time}`);
+function unixMs(ntpSeconds) {
+  return (ntpSeconds - NTP_DELTA) * 1000;
+}
+
+function assertTimeNear(reply, expectedTime, toleranceMs = 3000) {
+  assert.ok(Math.abs(reply.time.getTime() - expectedTime) <= toleranceMs,
+    `Expected time near ${new Date(expectedTime).toISOString()}, got ${reply.time.toISOString()}`);
   assert.equal(reply.transmitTimestamp, reply.receiveTimestamp);
+  assert.ok(reply.referenceTimestamp <= reply.transmitTimestamp,
+    `referenceTimestamp ${reply.referenceTimestamp} is later than transmitTimestamp ${reply.transmitTimestamp}`);
+}
+
+function assertSignalKTime(reply, expectedTime, toleranceMs = 3000) {
+  assertTimeNear(reply, expectedTime, toleranceMs);
+  assert.ok(Math.abs(unixMs(reply.referenceTimestamp) - expectedTime) <= toleranceMs,
+    `Expected reference time near ${new Date(expectedTime).toISOString()}, got ${new Date(unixMs(reply.referenceTimestamp)).toISOString()}`);
 }
 
 function assertLocalClock(reply) {
   assertTimeNear(reply, Date.now());
   assert.equal(reply.stratum, 2);
   assert.deepEqual(reply.referenceIdentifier, Buffer.alloc(4));
+  assert.equal(reply.referenceTimestamp, reply.transmitTimestamp);
 }
 
 test('NTP reply carries the fresh SignalK GPS time and reference identifier', async t => {
@@ -68,10 +83,20 @@ test('NTP reply carries the fresh SignalK GPS time and reference identifier', as
   receiveDatetime({ value: signalKTime, timestamp: signalKTime, $source: gpsSource });
 
   const reply = await query();
-  assertTimeNear(reply, Date.parse(signalKTime));
+  assertSignalKTime(reply, Date.parse(signalKTime));
   assert.equal(reply.stratum, 1);
   assert.equal(reply.referenceIdentifier.toString('ascii'), 'GPS\0');
   assert.equal(reply.leapIndicator, 0);
+});
+
+test('NTP reply preserves a fractional SignalK GPS timestamp', async t => {
+  const { receiveDatetime, query } = await startPlugin(t);
+  receiveDatetime({ value: fractionalSignalKTime, $source: gpsSource });
+
+  const reply = await query();
+  assertSignalKTime(reply, Date.parse(fractionalSignalKTime), 100);
+  assert.equal(reply.stratum, 1);
+  assert.equal(reply.referenceIdentifier.toString('ascii'), 'GPS\0');
 });
 
 test('NTP reply uses the local clock before receiving a SignalK sample', async t => {
@@ -83,6 +108,14 @@ test('NTP reply uses the local clock when the GPS sample is stale', async t => {
   const { plugin, receiveDatetime, query } = await startPlugin(t);
   receiveDatetime({ value: signalKTime, $source: gpsSource });
   plugin.datetime.timestamp = new Date(Date.now() - 2 * maxTimeDelta * 1000).toISOString();
+
+  assertLocalClock(await query());
+});
+
+test('NTP reply uses the local clock when the host clock stepped backwards', async t => {
+  const { plugin, receiveDatetime, query } = await startPlugin(t);
+  receiveDatetime({ value: signalKTime, $source: gpsSource });
+  plugin.datetime.timestamp = new Date(Date.now() + 60_000).toISOString();
 
   assertLocalClock(await query());
 });
@@ -99,7 +132,7 @@ test('NTP reply carries fresh non-GPS SignalK time at stratum 2', async t => {
   receiveDatetime({ value: signalKTime, $source: 'clock.system' });
 
   const reply = await query();
-  assertTimeNear(reply, Date.parse(signalKTime));
+  assertSignalKTime(reply, Date.parse(signalKTime));
   assert.equal(reply.stratum, 2);
   assert.deepEqual(reply.referenceIdentifier, Buffer.alloc(4));
 });

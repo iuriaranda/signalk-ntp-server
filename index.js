@@ -47,10 +47,10 @@ module.exports = function (app) {
       const delta = now - lastUpdated;
       const sourceTime = new Date(datetime?.value ?? NaN).getTime();
 
-      if (Number.isFinite(sourceTime) && delta <= 1000 * options.maxTimeDelta) {
+      if (Number.isFinite(sourceTime) && delta >= 0 && delta <= 1000 * options.maxTimeDelta) {
         const isGps = /gps/.test(datetime['$source']);
-        message.transmitTimestamp = Math.floor((sourceTime + delta) / 1000);
-        message.referenceTimestamp = Math.floor(lastUpdated / 1000);
+        message.transmitTimestamp = (sourceTime + delta) / 1000;
+        message.referenceTimestamp = sourceTime / 1000;
         message.stratum = isGps ? 1 : 2;
         message.referenceIdentifier = isGps ? Buffer.from('GPS\0').readUInt32BE(0) : 0;
       } else {
@@ -58,10 +58,13 @@ module.exports = function (app) {
           app.debug('No navigation.datetime value available for NTP server. Sending current time.');
         } else if (!Number.isFinite(sourceTime)) {
           app.debug('navigation.datetime is invalid. Sending current time.');
+        } else if (delta < 0) {
+          app.debug('Host clock stepped backwards relative to last update. Sending current time.');
         } else {
           app.debug('navigation.datetime is outdated. Sending current time.');
         }
-        message.transmitTimestamp = Math.floor(now / 1000);
+        message.transmitTimestamp = now / 1000;
+        message.referenceTimestamp = message.transmitTimestamp;
         message.stratum = 2;
         message.referenceIdentifier = 0;
       }
