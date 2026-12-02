@@ -41,30 +41,37 @@ module.exports = function (app) {
     plugin.datetime = null;
 
     plugin.server.handle((message, response) => {
-      if (plugin.datetime) {
-        let lastUpdated = new Date(plugin.datetime.timestamp);
-        let delta = Date.now() - lastUpdated.getTime();
+      const now = Date.now();
+      const datetime = plugin.datetime;
+      const lastUpdated = new Date(datetime?.timestamp).getTime();
+      const delta = now - lastUpdated;
+      const sourceTime = new Date(datetime?.value ?? NaN).getTime();
 
-        if (delta > 1000 * options.maxTimeDelta) {
-          app.debug('navigation.datetime is outdated. Sending current time.');
-          message.txTimestamp = Math.floor(Date.now() / 1000);
-        } else {
-          message.txTimestamp = Math.floor((new Date(plugin.datetime.value).getTime() + delta) / 1000);
-          message.rxTimestamp = message.txTimestamp;
-          message.referenceTimestamp = Math.floor(lastUpdated.getTime() / 1000);
-        }
-
-        if (/gps/.test(plugin.datetime['$source'])) {
-          message.referenceId = "GPS";
-          message.stratum = 1;
-        }
+      if (Number.isFinite(sourceTime) && delta >= 0 && delta <= 1000 * options.maxTimeDelta) {
+        const isGps = /gps/.test(datetime['$source']);
+        message.transmitTimestamp = (sourceTime + delta) / 1000;
+        message.referenceTimestamp = sourceTime / 1000;
+        message.stratum = isGps ? 1 : 2;
+        message.referenceIdentifier = isGps ? Buffer.from('GPS\0').readUInt32BE(0) : 0;
       } else {
-        app.debug('No navigation.datetime value available for NTP server. Sending current time.');
-        message.txTimestamp = Math.floor(Date.now() / 1000);
+        if (!datetime) {
+          app.debug('No navigation.datetime value available for NTP server. Sending current time.');
+        } else if (!Number.isFinite(sourceTime)) {
+          app.debug('navigation.datetime is invalid. Sending current time.');
+        } else if (delta < 0) {
+          app.debug('Host clock stepped backwards relative to last update. Sending current time.');
+        } else {
+          app.debug('navigation.datetime is outdated. Sending current time.');
+        }
+        message.transmitTimestamp = now / 1000;
+        message.referenceTimestamp = message.transmitTimestamp;
+        message.stratum = 2;
+        message.referenceIdentifier = 0;
       }
+      message.receiveTimestamp = message.transmitTimestamp;
 
       // Disregard leap seconds
-      message.leap = 0;
+      message.leapIndicator = 0;
 
       app.debug("NTP reply", message);
       response(message);
