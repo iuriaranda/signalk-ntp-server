@@ -47,24 +47,24 @@ module.exports = function (app) {
 
         if (delta > 1000 * options.maxTimeDelta) {
           app.debug('navigation.datetime is outdated. Sending current time.');
-          message.txTimestamp = Math.floor(Date.now() / 1000);
+          message.transmitTimestamp = Math.floor(Date.now() / 1000);
         } else {
-          message.txTimestamp = Math.floor((new Date(plugin.datetime.value).getTime() + delta) / 1000);
-          message.rxTimestamp = message.txTimestamp;
+          message.transmitTimestamp = Math.floor((new Date(plugin.datetime.value).getTime() + delta) / 1000);
+          message.receiveTimestamp = message.transmitTimestamp;
           message.referenceTimestamp = Math.floor(lastUpdated.getTime() / 1000);
         }
 
         if (/gps/.test(plugin.datetime['$source'])) {
-          message.referenceId = "GPS";
+          message.referenceIdentifier = Buffer.from('GPS\0').readUInt32BE(0);
           message.stratum = 1;
         }
       } else {
         app.debug('No navigation.datetime value available for NTP server. Sending current time.');
-        message.txTimestamp = Math.floor(Date.now() / 1000);
+        message.transmitTimestamp = Math.floor(Date.now() / 1000);
       }
 
       // Disregard leap seconds
-      message.leap = 0;
+      message.leapIndicator = 0;
 
       app.debug("NTP reply", message);
       response(message);

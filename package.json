@@ -13,7 +13,7 @@
     "signalk-category-utility"
   ],
   "scripts": {
-    "test": "echo \"Everything is fine\""
+    "test": "node --test test/*.test.js"
   },
   "repository": {
     "type": "git",
