@@ -71,8 +71,8 @@ function assertSignalKTime(reply, expectedTime, toleranceMs = 3000) {
     `Expected reference time near ${new Date(expectedTime).toISOString()}, got ${new Date(unixMs(reply.referenceTimestamp)).toISOString()}`);
 }
 
-function assertLocalClock(reply) {
-  assertTimeNear(reply, Date.now());
+function assertLocalClock(reply, expectedTime = Date.now(), toleranceMs = 250) {
+  assertTimeNear(reply, expectedTime, toleranceMs);
   assert.equal(reply.stratum, 2);
   assert.deepEqual(reply.referenceIdentifier, Buffer.alloc(4));
   assert.equal(reply.referenceTimestamp, reply.transmitTimestamp);
@@ -102,6 +102,15 @@ test('NTP reply preserves a fractional SignalK GPS timestamp', async t => {
 test('NTP reply uses the local clock before receiving a SignalK sample', async t => {
   const { query } = await startPlugin(t);
   assertLocalClock(await query());
+});
+
+test('NTP reply keeps the fractional second of the local clock', async t => {
+  const { query } = await startPlugin(t);
+  const fixedNow = Date.parse('2030-06-15T12:00:00.500Z');
+  t.mock.method(Date, 'now', () => fixedNow);
+
+  const reply = await query();
+  assertLocalClock(reply, fixedNow, 5);
 });
 
 test('NTP reply uses the local clock when the GPS sample is stale', async t => {
