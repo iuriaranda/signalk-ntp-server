@@ -63,7 +63,7 @@ module.exports = function (app) {
         }
         message.transmitTimestamp = Math.floor(now / 1000);
         message.stratum = 2;
-        message.referenceIdentifier = Buffer.from('LOCL').readUInt32BE(0);
+        message.referenceIdentifier = 0;
       }
       message.receiveTimestamp = message.transmitTimestamp;
 

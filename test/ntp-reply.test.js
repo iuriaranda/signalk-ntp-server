@@ -60,7 +60,7 @@ function assertTimeNear(reply, expectedTime) {
 function assertLocalClock(reply) {
   assertTimeNear(reply, Date.now());
   assert.equal(reply.stratum, 2);
-  assert.equal(reply.referenceIdentifier.toString('ascii'), 'LOCL');
+  assert.deepEqual(reply.referenceIdentifier, Buffer.alloc(4));
 }
 
 test('NTP reply carries the fresh SignalK GPS time and reference identifier', async t => {
